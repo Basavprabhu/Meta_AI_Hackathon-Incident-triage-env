@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openenv-incident-triage-env"
+version = "0.1.0"
+description = "Production Incident Triage & Resolution Environment for OpenEnv - simulates real-world SRE/DevOps incident response"
+requires-python = ">=3.10"
+dependencies = [
+    "openenv-core[core]>=0.2.2",
+    "fastapi>=0.115.0",
+    "pydantic>=2.0.0",
+    "uvicorn>=0.24.0",
+    "requests>=2.31.0",
+    "openai>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.0.0",
+]
+
+[project.scripts]
+server = "incident_triage_env.server.app:main"
+
+[tool.setuptools]
+include-package-data = true
+packages = [
+    "incident_triage_env",
+    "incident_triage_env.server",
+    "incident_triage_env.scenarios",
+    "incident_triage_env.tasks",
+]
+package-dir = { "incident_triage_env" = ".", "incident_triage_env.server" = "server", "incident_triage_env.scenarios" = "scenarios", "incident_triage_env.tasks" = "tasks" }
