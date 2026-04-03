@@ -1,3 +1,12 @@
+---
+title: Incident Triage Env
+emoji: 🚨
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+pinned: false
+---
+
 # 🚨 Production Incident Triage & Resolution
 
 > An OpenEnv environment that simulates real-world production incident response across an 8-service microservice architecture. Designed to test **reasoning**, not memorisation — agents must diagnose genuinely different incidents across 9 seeded scenario variants.
