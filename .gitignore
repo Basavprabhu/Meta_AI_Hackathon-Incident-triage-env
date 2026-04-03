@@ -1,0 +1,15 @@
+.venv
+.dockerignore
+.agents
+.gitignore
+.env
+.env.local
+.env.*
+!.env.example
+
+uv.lock
+__pycache__
+
+
+
+
