@@ -1,0 +1,16 @@
+Metadata-Version: 2.4
+Name: openenv-incident-triage-env
+Version: 0.2.0
+Summary: Production Incident Triage & Resolution Environment for OpenEnv — simulates real-world SRE/DevOps incident response with seeded variants and dynamic world state evolution
+Requires-Python: >=3.10
+Requires-Dist: openenv-core[core]>=0.2.2
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: pydantic>=2.0.0
+Requires-Dist: uvicorn>=0.24.0
+Requires-Dist: requests>=2.31.0
+Requires-Dist: openai>=1.0.0
+Requires-Dist: fastmcp>=0.1.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"
+Requires-Dist: pytest-cov>=4.0.0; extra == "dev"
+Requires-Dist: pytest-anyio>=0.0.0; extra == "dev"

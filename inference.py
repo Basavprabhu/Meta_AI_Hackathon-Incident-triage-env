@@ -8,10 +8,12 @@ MANDATORY VARIABLES:
     HF_TOKEN       Your Hugging Face / API key.
     LOCAL_IMAGE_NAME (optional) Docker image name if using from_docker_image()
 
-STDOUT FORMAT:
+STDOUT FORMAT (strict — evaluator parses these lines):
     [START] task=<task_name> env=incident_triage model=<model_name>
     [STEP]  step=<n> action=<action_str> reward=<0.00> done=<true|false> error=<msg|null>
-    [END]   success=<true|false> steps=<n> rewards=<r1,r2,...,rn>
+    [END]   success=<true|false> steps=<n> score=<0.00> rewards=<r1,r2,...,rn>
+
+All other output (debug, summaries, separators) goes to STDERR only.
 """
 
 import os
@@ -25,9 +27,22 @@ from openai import OpenAI
 
 API_BASE_URL = os.getenv("API_BASE_URL") or "https://router.huggingface.co/v1"
 API_KEY = os.getenv("HF_TOKEN") or os.getenv("API_KEY")
-MODEL_NAME = os.getenv("MODEL_NAME") or "Qwen/Qwen3-235B-A22B-Instruct"
+MODEL_NAME = os.environ.get("MODEL_NAME", "Qwen/Qwen2.5-72B-Instruct")
 LOCAL_IMAGE_NAME = os.getenv("LOCAL_IMAGE_NAME")
 BENCHMARK = "incident_triage"
+
+# ── Task configuration ───────────────────────────────────────────────
+
+TASKS = [
+    {"name": "easy",   "max_steps": 15, "max_total_reward": 1.0},
+    {"name": "medium", "max_steps": 25, "max_total_reward": 1.0},
+    {"name": "hard",   "max_steps": 35, "max_total_reward": 1.0},
+]
+
+# Temperature=0.0 for full determinism (same model → same output every run)
+TEMPERATURE = 0.0
+MAX_TOKENS = 1024
+SUCCESS_SCORE_THRESHOLD = 0.5
 
 # ── System Prompt ────────────────────────────────────────────────────
 
@@ -195,9 +210,9 @@ def create_environment():
     return IncidentTriageEnvironment()
 
 
-def env_reset(env, task_name):
-    """Reset the environment for a specific task."""
-    return env.reset(task_name=task_name)
+def env_reset(env, task_name, seed=0):
+    """Reset the environment for a specific task with optional seed."""
+    return env.reset(task_name=task_name, seed=seed)
 
 
 def env_step(env, tool_name, arguments):
@@ -209,16 +224,29 @@ def env_step(env, tool_name, arguments):
 
 # ── Agent Loop ───────────────────────────────────────────────────────
 
-def run_task(env, client, task_name, max_steps):
-    """Run a single task using the LLM agent."""
+def run_task(env, client, task_cfg):
+    """Run a single task using the LLM agent.
+
+    Returns:
+        (score: float, rewards: list[float])
+    """
+    task_name = task_cfg["name"]
+    max_steps = task_cfg["max_steps"]
+    max_total_reward = task_cfg["max_total_reward"]
+
     rewards = []
     last_error = None
+    obs = None
 
-    # Reset environment
-    obs = env_reset(env, task_name)
+    # Reset environment (seed=0 for reproducible baseline)
+    obs = env_reset(env, task_name, seed=0)
     scenario = obs.metadata.get("scenario", "No scenario description.")
 
-    print(f"[START] task={task_name} env={BENCHMARK} model={MODEL_NAME}")
+    # Emit [START] to stdout only
+    print(f"[START] task={task_name} env={BENCHMARK} model={MODEL_NAME}", flush=True)
+
+    # All debug output goes to stderr
+    print(f"[DEBUG] Starting task={task_name} max_steps={max_steps}", file=sys.stderr, flush=True)
 
     # Build initial conversation
     messages = [
@@ -234,15 +262,14 @@ def run_task(env, client, task_name, max_steps):
                 messages=messages,
                 tools=TOOLS,
                 tool_choice="auto",
-                temperature=0.1,
-                max_tokens=1024,
+                temperature=TEMPERATURE,
+                max_tokens=MAX_TOKENS,
             )
 
             msg = response.choices[0].message
 
-            # Check if LLM made a tool call
+            # If no tool call, nudge the model
             if not msg.tool_calls or len(msg.tool_calls) == 0:
-                # LLM responded with text instead of tool call — ask it to use a tool
                 messages.append({"role": "assistant", "content": msg.content or ""})
                 messages.append({
                     "role": "user",
@@ -268,10 +295,12 @@ def run_task(env, client, task_name, max_steps):
             args_str = ", ".join(f"{k}='{v}'" for k, v in fn_args.items())
             action_str = f"{fn_name}({args_str})"
 
+            # [STEP] goes to stdout
             print(
                 f"[STEP] step={step_num} action={action_str} "
                 f"reward={reward:.2f} done={'true' if done else 'false'} "
-                f"error={last_error if last_error else 'null'}"
+                f"error={last_error if last_error else 'null'}",
+                flush=True,
             )
 
             # Add to conversation
@@ -303,18 +332,39 @@ def run_task(env, client, task_name, max_steps):
             rewards.append(0.0)
             print(
                 f"[STEP] step={step_num} action=error reward=0.00 "
-                f"done=false error={last_error}"
+                f"done=false error={last_error}",
+                flush=True,
             )
+            print(f"[DEBUG] Exception at step {step_num}: {e}", file=sys.stderr, flush=True)
             break
 
-    # Final grade
+    # Compute final score
+    # score = final grade from environment (Δgrade-aligned, already in [0,1])
     grade = obs.metadata.get("grade", 0.0) if obs else 0.0
-    success = grade >= 0.5
+    # Normalise cumulative step rewards as an alternative score measure
+    cumulative = sum(rewards)
+    score = min(max(round(cumulative, 4), 0.0), 1.0) if max_total_reward > 0 else grade
+    score = min(max(score, 0.0), 1.0)
+    success = score >= SUCCESS_SCORE_THRESHOLD
+
     rewards_str = ",".join(f"{r:.2f}" for r in rewards)
 
-    print(f"[END] success={'true' if success else 'false'} steps={len(rewards)} rewards={rewards_str}")
+    # [END] goes to stdout — includes required score= field
+    print(
+        f"[END] success={'true' if success else 'false'} steps={len(rewards)} "
+        f"score={score:.2f} rewards={rewards_str}",
+        flush=True,
+    )
 
-    return grade, rewards
+    # Summary to stderr only
+    status = "PASS" if success else "FAIL"
+    print(
+        f"[DEBUG] {task_name:8s} | grade={grade:.2f} score={score:.2f} "
+        f"steps={len(rewards):2d} | {status}",
+        file=sys.stderr, flush=True,
+    )
+
+    return score, rewards
 
 
 # ── Main ─────────────────────────────────────────────────────────────
@@ -324,42 +374,38 @@ def main():
         print("ERROR: Set HF_TOKEN or API_KEY environment variable", file=sys.stderr)
         sys.exit(1)
 
+    print(f"[DEBUG] API_BASE_URL={API_BASE_URL}", file=sys.stderr, flush=True)
+    print(f"[DEBUG] MODEL_NAME={MODEL_NAME}", file=sys.stderr, flush=True)
+
     # Create OpenAI client
     client = OpenAI(base_url=API_BASE_URL, api_key=API_KEY)
 
     # Create environment
     env = create_environment()
 
-    tasks = [
-        ("easy", 15),
-        ("medium", 25),
-        ("hard", 35),
-    ]
-
     results = {}
-    for task_name, max_steps in tasks:
-        print(f"\n{'='*60}")
-        print(f"  Running task: {task_name} (max {max_steps} steps)")
-        print(f"{'='*60}\n")
-
+    for task_cfg in TASKS:
         try:
-            grade, rewards = run_task(env, client, task_name, max_steps)
-            results[task_name] = {"grade": grade, "steps": len(rewards)}
+            score, rewards = run_task(env, client, task_cfg)
+            results[task_cfg["name"]] = {"score": score, "steps": len(rewards)}
         except Exception as e:
-            print(f"[END] success=false steps=0 rewards=")
-            results[task_name] = {"grade": 0.0, "steps": 0, "error": str(e)}
+            task_name = task_cfg["name"]
+            print(f"[END] success=false steps=0 score=0.00 rewards=", flush=True)
+            results[task_name] = {"score": 0.0, "steps": 0, "error": str(e)}
+            print(f"[DEBUG] Task {task_name} failed: {e}", file=sys.stderr, flush=True)
             traceback.print_exc(file=sys.stderr)
 
-    # Summary
-    print(f"\n{'='*60}")
-    print("  BASELINE RESULTS")
-    print(f"{'='*60}")
+    # Final summary table to stderr only
+    print("\n[DEBUG] ══════════ BASELINE RESULTS ══════════", file=sys.stderr)
     for task_name, result in results.items():
-        grade = result.get("grade", 0.0)
+        score = result.get("score", 0.0)
         steps = result.get("steps", 0)
-        status = "PASS" if grade >= 0.5 else "FAIL"
-        print(f"  {task_name:8s} | Grade: {grade:.2f} | Steps: {steps:2d} | {status}")
-    print(f"{'='*60}\n")
+        status = "PASS" if score >= SUCCESS_SCORE_THRESHOLD else "FAIL"
+        print(
+            f"[DEBUG] {task_name:8s} | Score: {score:.2f} | Steps: {steps:2d} | {status}",
+            file=sys.stderr,
+        )
+    print("[DEBUG] ════════════════════════════════════════", file=sys.stderr)
 
 
 if __name__ == "__main__":
