@@ -132,7 +132,9 @@ class EasyTask(BaseTask):
                         f"  Status: ❌ {status.upper()} — service is NOT responding"
                     )
         else:
-            result = f"ERROR: Unknown command '{tool_name}'"
+            result = self._handle_context_tool(tool_name, args)
+            if result is None:
+                result = f"ERROR: Unknown command '{tool_name}'"
 
         return result, reward
 

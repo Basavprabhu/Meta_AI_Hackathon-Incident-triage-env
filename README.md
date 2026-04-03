@@ -6,6 +6,10 @@ colorTo: indigo
 sdk: docker
 app_port: 8000
 pinned: false
+tags:
+  - openenv
+  - sre
+  - incidents
 ---
 
 # 🚨 Production Incident Triage & Resolution
@@ -69,7 +73,7 @@ All "infrastructure" is simulated via Python dictionaries — no real services, 
 
 ---
 
-## Action Space (10 MCP Tools)
+## Action Space (16 MCP Tools)
 
 | Tool | Args | Description |
 |------|------|-------------|
@@ -83,6 +87,12 @@ All "infrastructure" is simulated via Python dictionaries — no real services, 
 | `rollback_service` | `name` | Rollback to previous deployment version |
 | `run_diagnostic` | `name, check` | Run diagnostic: connectivity / disk / memory / cpu / dns / ssl |
 | `test_service` | `name` | HTTP health check — returns 200 OK or 503 |
+| `view_dashboard` | `name?` | View a noisy overview panel or service-specific dashboard |
+| `view_deploy_history` | `name` | Inspect recent deploys / config changes for a service |
+| `lookup_runbook` | `name` | Retrieve a relevant runbook for a service or incident class |
+| `view_recent_incidents` | `name` | Review recent incidents for a service or symptom class |
+| `check_ownership` | `name` | See owning team, on-call, and escalation hints |
+| `update_ticket` | `status, note` | Update the active incident ticket with mitigation / resolution notes |
 
 ---
 
@@ -246,7 +256,7 @@ step_reward = round(grade_after - grade_before, 4)  # Δgrade
 ## Stdout Protocol (Evaluator Contract)
 
 ```
-[START] task=easy env=incident_triage model=Qwen/Qwen3-235B-A22B-Instruct
+[START] task=easy env=incident_triage model=gpt-4.1-2025-04-14
 [STEP]  step=1 action=view_alerts() reward=0.10 done=false error=null
 [STEP]  step=2 action=check_logs(name='user-service') reward=0.10 done=false error=null
 [STEP]  step=3 action=check_metrics(name='user-service') reward=0.10 done=false error=null
@@ -255,7 +265,7 @@ step_reward = round(grade_after - grade_before, 4)  # Δgrade
 [END]   success=true steps=5 score=0.90 rewards=0.10,0.10,0.10,0.40,0.20
 ```
 
-All debug output (summaries, separator lines) goes to **stderr only** — stdout is reserved for the evaluator parser.
+All debug output (including the multi-seed mean/std summary for seeds `0,1,2`) goes to **stderr only** — stdout is reserved for the evaluator parser.
 
 ---
 
@@ -284,15 +294,15 @@ curl -X POST http://localhost:8000/reset \
 # Run a step
 curl -X POST http://localhost:8000/step \
   -H 'Content-Type: application/json' \
-  -d '{"tool_name": "view_alerts", "arguments": {}}'
+  -d '{"action": {"type": "call_tool", "tool_name": "view_alerts", "arguments": {}}}'
 ```
 
 ### Run the Baseline Agent
 
 ```bash
-export HF_TOKEN=your_token_here
-export MODEL_NAME=Qwen/Qwen2.5-72B-Instruct  # optional
-python inference.py                                # outputs [START] [STEP]... [END] to stdout
+export OPENAI_API_KEY=your_token_here
+export MODEL_NAME=gpt-4.1-2025-04-14  # official pinned baseline
+python inference.py  # stdout stays evaluator-safe; stderr reports mean/std across seeds 0,1,2
 ```
 
 ### Run Tests
@@ -301,12 +311,13 @@ python inference.py                                # outputs [START] [STEP]... [
 # Install test dependencies
 pip install -e ".[dev]"
 
-# Run all 24 tests (gold paths + adversarial)
+# Run the full suite
 pytest tests/ -v
 
-# Test specific task
+# Targeted suites
 pytest tests/test_gold_paths.py -v -k "Easy"
 pytest tests/test_adversarial.py -v -k "Hard"
+pytest tests/test_api_contract.py -v
 ```
 
 ### Docker
@@ -314,7 +325,7 @@ pytest tests/test_adversarial.py -v -k "Hard"
 ```bash
 docker build -t incident-triage-env .
 docker run -p 8000:8000 \
-  -e HF_TOKEN=$HF_TOKEN \
+  -e OPENAI_API_KEY=$OPENAI_API_KEY \
   incident-triage-env
 
 # Health check
@@ -329,21 +340,25 @@ The environment is deployed at: `https://jarvis2002-incident-triage-env.hf.space
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `API_BASE_URL` | No | `https://router.huggingface.co/v1` | LLM API endpoint |
-| `MODEL_NAME` | No | `Qwen/Qwen2.5-72B-Instruct` | Model to use |
-| `HF_TOKEN` | **Yes** | — | HuggingFace API key |
+| `OPENAI_API_KEY` | Preferred | — | OpenAI API key for the official pinned baseline |
+| `HF_TOKEN` | Optional | — | Hugging Face router key for alternative experiments |
+| `API_KEY` | Optional | — | Generic fallback API key variable |
+| `API_BASE_URL` | No | `https://api.openai.com/v1` if `OPENAI_API_KEY` is set, otherwise `https://router.huggingface.co/v1` | LLM API endpoint |
+| `MODEL_NAME` | No | `gpt-4.1-2025-04-14` on OpenAI, otherwise `Qwen/Qwen2.5-72B-Instruct` | Model to use |
+| `EVAL_SEEDS` | No | `0,1,2` | Comma-separated seeds to evaluate for mean/std reporting |
+| `REQUEST_TIMEOUT_S` | No | `90` | Per-request timeout for the inference runner |
+| `MAX_REQUEST_RETRIES` | No | `3` | Retries for transient model/provider failures |
 
 ---
 
-## Baseline Scores
+## Baseline Reporting
 
-| Task | Grade | Steps | Seeds Tested |
-|------|-------|-------|-------------|
-| Easy | ~0.90 | 5–8 | 0, 1, 2 |
-| Medium | ~0.75 | 10–15 | 0, 1, 2 |
-| Hard | ~0.55 | 15–25 | 0 |
+`inference.py` now evaluates each task across seeds `0,1,2` by default and prints:
 
-*Scores measured with Qwen3-235B via HuggingFace router at temperature=0.0.*
+- Evaluator-safe per-run `[START]`, `[STEP]`, and `[END]` lines to stdout
+- Per-task score lists plus mean/std summaries to stderr
+
+The official documented baseline is a pinned, non-free provider/model (`gpt-4.1-2025-04-14`). Free-tier router models can still be used for local experiments, but they are no longer the documented submission baseline.
 
 ---
 

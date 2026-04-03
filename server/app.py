@@ -1,32 +1,74 @@
-"""
-FastAPI application for the Incident Triage Environment.
+"""FastAPI app for the incident triage environment."""
 
-Usage:
-    uvicorn server.app:app --host 0.0.0.0 --port 8000
-"""
-
+from fastapi import Body
 from fastapi.responses import JSONResponse
 
 try:
+    from openenv.core.env_server import http_server as openenv_http_server
     from openenv.core.env_server.http_server import create_app
-    from openenv.core.env_server.mcp_types import CallToolAction, CallToolObservation
+    from openenv.core.env_server.types import ResetResponse, StepResponse
     from .environment import IncidentTriageEnvironment
+    from .models import (
+        IncidentAction,
+        IncidentObservation,
+        IncidentResetRequest,
+        IncidentState,
+        IncidentStepRequest,
+        serialize_incident_observation,
+    )
 except ImportError:
+    from openenv.core.env_server import http_server as openenv_http_server
     from openenv.core.env_server.http_server import create_app
-    from openenv.core.env_server.mcp_types import CallToolAction, CallToolObservation
+    from openenv.core.env_server.types import ResetResponse, StepResponse
     from server.environment import IncidentTriageEnvironment
+    from server.models import (
+        IncidentAction,
+        IncidentObservation,
+        IncidentResetRequest,
+        IncidentState,
+        IncidentStepRequest,
+        serialize_incident_observation,
+    )
+
+openenv_http_server.State = IncidentState
+openenv_http_server.ResetRequest = IncidentResetRequest
+openenv_http_server.serialize_observation = serialize_incident_observation
 
 app = create_app(
     IncidentTriageEnvironment,
-    CallToolAction,
-    CallToolObservation,
+    IncidentAction,
+    IncidentObservation,
     env_name="incident_triage_env",
 )
+
+app.router.routes = [
+    route
+    for route in app.router.routes
+    if getattr(route, "path", None) not in {"/reset", "/step", "/state"}
+]
+
+_http_env = IncidentTriageEnvironment()
+
+
+@app.post("/reset", response_model=ResetResponse)
+def reset(request: IncidentResetRequest = Body(default_factory=IncidentResetRequest)):
+    observation = _http_env.reset(**request.model_dump(exclude_unset=True))
+    return ResetResponse(**serialize_incident_observation(observation))
+
+
+@app.post("/step", response_model=StepResponse)
+def step(request: IncidentStepRequest):
+    observation = _http_env.step(request.action, timeout_s=request.timeout_s)
+    return StepResponse(**serialize_incident_observation(observation))
+
+
+@app.get("/state", response_model=IncidentState)
+def state():
+    return _http_env.state
 
 
 @app.get("/", include_in_schema=False)
 def root():
-    """Return a lightweight homepage so the HF Space root path is healthy."""
     return JSONResponse(
         {
             "name": "incident_triage_env",
@@ -39,8 +81,8 @@ def root():
 
 
 def main():
-    """Entry point for direct execution."""
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000)
 
 
