@@ -261,6 +261,26 @@ class IncidentStepRequest(BaseModel):
     request_id: Optional[str] = Field(default=None, max_length=255)
 
 
+class IncidentResetResponse(BaseModel):
+    """Typed response model for reset()."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    observation: IncidentObservation
+    reward: Optional[float] = None
+    done: bool = False
+
+
+class IncidentStepResponse(BaseModel):
+    """Typed response model for step()."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    observation: IncidentObservation
+    reward: Optional[float] = None
+    done: bool = False
+
+
 def serialize_incident_observation(observation: Observation) -> Dict[str, Any]:
     """Preserve typed metadata in HTTP responses."""
 

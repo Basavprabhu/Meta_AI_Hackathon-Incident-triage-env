@@ -6,27 +6,29 @@ from fastapi.responses import JSONResponse
 try:
     from openenv.core.env_server import http_server as openenv_http_server
     from openenv.core.env_server.http_server import create_app
-    from openenv.core.env_server.types import ResetResponse, StepResponse
     from .environment import IncidentTriageEnvironment
     from .models import (
         IncidentAction,
         IncidentObservation,
         IncidentResetRequest,
+        IncidentResetResponse,
         IncidentState,
         IncidentStepRequest,
+        IncidentStepResponse,
         serialize_incident_observation,
     )
 except ImportError:
     from openenv.core.env_server import http_server as openenv_http_server
     from openenv.core.env_server.http_server import create_app
-    from openenv.core.env_server.types import ResetResponse, StepResponse
     from server.environment import IncidentTriageEnvironment
     from server.models import (
         IncidentAction,
         IncidentObservation,
         IncidentResetRequest,
+        IncidentResetResponse,
         IncidentState,
         IncidentStepRequest,
+        IncidentStepResponse,
         serialize_incident_observation,
     )
 
@@ -50,16 +52,16 @@ app.router.routes = [
 _http_env = IncidentTriageEnvironment()
 
 
-@app.post("/reset", response_model=ResetResponse)
+@app.post("/reset", response_model=IncidentResetResponse)
 def reset(request: IncidentResetRequest = Body(default_factory=IncidentResetRequest)):
     observation = _http_env.reset(**request.model_dump(exclude_unset=True))
-    return ResetResponse(**serialize_incident_observation(observation))
+    return IncidentResetResponse(**serialize_incident_observation(observation))
 
 
-@app.post("/step", response_model=StepResponse)
+@app.post("/step", response_model=IncidentStepResponse)
 def step(request: IncidentStepRequest):
     observation = _http_env.step(request.action, timeout_s=request.timeout_s)
-    return StepResponse(**serialize_incident_observation(observation))
+    return IncidentStepResponse(**serialize_incident_observation(observation))
 
 
 @app.get("/state", response_model=IncidentState)

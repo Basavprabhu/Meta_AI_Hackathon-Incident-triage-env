@@ -23,6 +23,17 @@ def test_schema_uses_repo_owned_models():
     assert "task_name" in body["state"]["properties"]
 
 
+def test_openapi_exposes_typed_incident_models():
+    response = client.get("/openapi.json")
+    assert response.status_code == 200
+    schemas = response.json()["components"]["schemas"]
+    assert "IncidentAction" in schemas
+    assert "IncidentObservation" in schemas
+    assert "IncidentState" in schemas
+    assert "IncidentResetResponse" in schemas
+    assert "IncidentStepResponse" in schemas
+
+
 def test_reset_returns_typed_metadata():
     response = client.post("/reset", json={"task_name": "hard", "seed": 1})
     assert response.status_code == 200

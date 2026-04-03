@@ -10,6 +10,9 @@ across an 8-service microservice architecture.
 
 from openenv.core.env_server.mcp_types import CallToolAction, ListToolsAction
 
-from .client import IncidentTriageEnv
+try:
+    from .client import IncidentTriageEnv
+except ImportError:
+    from client import IncidentTriageEnv
 
 __all__ = ["IncidentTriageEnv", "CallToolAction", "ListToolsAction"]
