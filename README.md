@@ -4,6 +4,7 @@ emoji: 🚨
 colorFrom: blue
 colorTo: indigo
 sdk: docker
+app_port: 8000
 pinned: false
 ---
 
@@ -322,7 +323,7 @@ curl http://localhost:8000/health
 
 ### HuggingFace Space
 
-The environment is deployed at: `https://jarvisden-incident-triage-env.hf.space`
+The environment is deployed at: `https://jarvis2002-incident-triage-env.hf.space`
 
 ### Environment Variables
 
