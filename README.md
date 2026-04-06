@@ -256,7 +256,7 @@ step_reward = round(grade_after - grade_before, 4)  # Δgrade
 ## Stdout Protocol (Evaluator Contract)
 
 ```
-[START] task=easy env=incident_triage model=gpt-4.1-2025-04-14
+[START] task=easy env=incident_triage model=Qwen/Qwen2.5-72B-Instruct
 [STEP]  step=1 action=view_alerts() reward=0.10 done=false error=null
 [STEP]  step=2 action=check_logs(name='user-service') reward=0.10 done=false error=null
 [STEP]  step=3 action=check_metrics(name='user-service') reward=0.10 done=false error=null
@@ -300,9 +300,8 @@ curl -X POST http://localhost:8000/step \
 ### Run the Baseline Agent
 
 ```bash
-export HF_TOKEN=your_token_here
-export MODEL_NAME=gpt-4.1-2025-04-14  # official pinned baseline
-python inference.py  # stdout stays evaluator-safe; stderr reports mean/std across seeds 0,1,2
+export HF_TOKEN=your_hf_token_here
+python inference.py  # Uses default Qwen2.5-72B-Instruct via HF router; prints to stdout/stderr
 ```
 
 ### Run Tests
@@ -357,7 +356,7 @@ The environment is deployed at: `https://jarvis2002-incident-triage-env.hf.space
 - Evaluator-safe per-run `[START]`, `[STEP]`, and `[END]` lines to stdout
 - Per-task score lists plus mean/std summaries to stderr
 
-The official documented baseline is a pinned, non-free provider/model (`gpt-4.1-2025-04-14`). Free-tier router models can still be used for local experiments, but they are no longer the documented submission baseline.
+The official documented baseline default is `Qwen/Qwen2.5-72B-Instruct` via the Hugging Face router, ensuring the evaluation is accessible to all judges natively without manual configuration. You can run other models by overriding `MODEL_NAME` and `API_BASE_URL`.
 
 ---
 
@@ -379,7 +378,7 @@ tests/
     └── All 4 backends required for Hard completion
 ```
 
-Run: `pytest tests/ -v` → **24/24 passing**
+Run: `pytest tests/ -v` → **27/27 passing**
 
 ---
 
