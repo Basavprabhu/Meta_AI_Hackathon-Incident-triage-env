@@ -30,18 +30,13 @@ def _parse_seeds(raw: str) -> tuple[int, ...]:
     return tuple(seeds or [0, 1, 2])
 
 
-API_KEY = (
-    os.getenv("OPENAI_API_KEY")
-    or os.getenv("HF_TOKEN")
-    or os.getenv("API_KEY")
-)
-API_BASE_URL = os.getenv("API_BASE_URL") or (
-    OPENAI_BASE_URL if os.getenv("OPENAI_API_KEY") else HF_ROUTER_BASE_URL
-)
-MODEL_NAME = os.getenv(
-    "MODEL_NAME",
-    "gpt-4.1-2025-04-14" if API_BASE_URL == OPENAI_BASE_URL else "Qwen/Qwen2.5-72B-Instruct",
-)
+API_BASE_URL = os.getenv("API_BASE_URL", "https://router.huggingface.co/v1")
+MODEL_NAME = os.getenv("MODEL_NAME", "Qwen/Qwen2.5-72B-Instruct")
+HF_TOKEN = os.getenv("HF_TOKEN")
+
+# Optional - if you use from_docker_image():
+LOCAL_IMAGE_NAME = os.getenv("LOCAL_IMAGE_NAME")
+
 REQUEST_TIMEOUT_S = float(os.getenv("REQUEST_TIMEOUT_S", "90"))
 MAX_REQUEST_RETRIES = int(os.getenv("MAX_REQUEST_RETRIES", "3"))
 RETRY_BACKOFF_S = float(os.getenv("RETRY_BACKOFF_S", "2.0"))
@@ -127,7 +122,7 @@ def env_step(env, tool_name: str, arguments: dict):
 
 
 def create_client() -> OpenAI:
-    return OpenAI(base_url=API_BASE_URL, api_key=API_KEY, timeout=REQUEST_TIMEOUT_S, max_retries=0)
+    return OpenAI(base_url=API_BASE_URL, api_key=HF_TOKEN, timeout=REQUEST_TIMEOUT_S, max_retries=0)
 
 
 def request_completion(client: OpenAI, messages: list[dict]) -> object:
@@ -242,8 +237,8 @@ def run_task_seed(task_cfg: dict, seed: int, client: OpenAI) -> TaskRunResult:
 
 
 def main():
-    if not API_KEY:
-        print("ERROR: set OPENAI_API_KEY, HF_TOKEN, or API_KEY", file=sys.stderr)
+    if not HF_TOKEN:
+        print("ERROR: set HF_TOKEN", file=sys.stderr)
         sys.exit(1)
 
     print(f"[DEBUG] API_BASE_URL={API_BASE_URL}", file=sys.stderr, flush=True)

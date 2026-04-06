@@ -300,7 +300,7 @@ curl -X POST http://localhost:8000/step \
 ### Run the Baseline Agent
 
 ```bash
-export OPENAI_API_KEY=your_token_here
+export HF_TOKEN=your_token_here
 export MODEL_NAME=gpt-4.1-2025-04-14  # official pinned baseline
 python inference.py  # stdout stays evaluator-safe; stderr reports mean/std across seeds 0,1,2
 ```
@@ -325,7 +325,7 @@ pytest tests/test_api_contract.py -v
 ```bash
 docker build -t incident-triage-env .
 docker run -p 8000:8000 \
-  -e OPENAI_API_KEY=$OPENAI_API_KEY \
+  -e HF_TOKEN=$HF_TOKEN \
   incident-triage-env
 
 # Health check
@@ -340,11 +340,10 @@ The environment is deployed at: `https://jarvis2002-incident-triage-env.hf.space
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENAI_API_KEY` | Preferred | — | OpenAI API key for the official pinned baseline |
-| `HF_TOKEN` | Optional | — | Hugging Face router key for alternative experiments |
-| `API_KEY` | Optional | — | Generic fallback API key variable |
-| `API_BASE_URL` | No | `https://api.openai.com/v1` if `OPENAI_API_KEY` is set, otherwise `https://router.huggingface.co/v1` | LLM API endpoint |
-| `MODEL_NAME` | No | `gpt-4.1-2025-04-14` on OpenAI, otherwise `Qwen/Qwen2.5-72B-Instruct` | Model to use |
+| `HF_TOKEN` | Yes | — | API key for LLM calls |
+| `API_BASE_URL` | No | `https://router.huggingface.co/v1` | LLM API endpoint |
+| `MODEL_NAME` | No | `Qwen/Qwen2.5-72B-Instruct` | Model to use |
+| `LOCAL_IMAGE_NAME` | No | — | Optional Docker image override |
 | `EVAL_SEEDS` | No | `0,1,2` | Comma-separated seeds to evaluate for mean/std reporting |
 | `REQUEST_TIMEOUT_S` | No | `90` | Per-request timeout for the inference runner |
 | `MAX_REQUEST_RETRIES` | No | `3` | Retries for transient model/provider failures |
